@@ -1,0 +1,22 @@
+{
+  "_links": {
+    "self": {
+      "href": "https://data.brreg.no/enhetsregisteret/api/underenheter/419741485"
+    }
+  },
+  "historiskeNavn": [],
+  "navn": "Ikke slettet A/S",
+  "nedleggelsesdato": "2026-10-28",
+  "organisasjonsform": {
+    "_links": {
+      "self": {
+        "href": "https://data.brreg.no/enhetsregisteret/api/organisasjonsformer/BEDR"
+      }
+    },
+    "beskrivelse": "Underenhet til næringsdrivende og offentlig forvaltning",
+    "kode": "BEDR"
+  },
+  "organisasjonsnummer": "419741485",
+  "respons_klasse": "SlettetUnderEnhet",
+  "slettedato": "2026-10-28"
+}
