@@ -29,7 +29,8 @@ class BrregClient(
             .mapValues { it.value.navn }
 
     /*
-    NB: Bruker ikke cache!
+    404 fra brreg gir exception i denne metoden, mens hentOrganisasjonsNavn() behandler 404 som tomt resultat
+    NB: Denne metoden bruker ikke cache! (Cache virker ikke spesielt bra i alle kontekster)
      */
     suspend fun hentOrganisasjonNavnEllerKastExceptionHvisSlettet(orgnr: String): String {
         val organisasjon =
@@ -37,26 +38,19 @@ class BrregClient(
                 httpClient
                     .get(enkeltOrgnrUrl + orgnr)
                     .body<Organisasjon>()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logger.warn("Feil ved henting av organisasjon $orgnr", e)
-                when (e) {
-                    is ServerResponseException -> {
-                        logger.error("Http-kode: " + e.response.status)
-                    }
-
-                    is CancellationException -> {
-                        throw e
-                    }
+                if (e is ServerResponseException) {
+                    logger.error("Http-kode: " + e.response.status)
                 }
                 throw IOException("Feil ved henting av organisasjon $orgnr", e)
             }
-        if (
-            organisasjon.slettedato.isNullOrBlank()
-        ) {
-            return organisasjon.navn
-        } else {
+        if (!organisasjon.slettedato.isNullOrBlank()) {
             throw OrgErSlettetException(orgnr)
         }
+        return organisasjon.navn
     }
 
     suspend fun erOrganisasjon(orgnr: String): Boolean =

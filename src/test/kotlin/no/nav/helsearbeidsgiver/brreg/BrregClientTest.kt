@@ -9,6 +9,7 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.maps.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.plugins.ClientRequestException
@@ -57,18 +58,27 @@ class BrregClientTest :
                         HttpStatusCode.InternalServerError to "",
                         HttpStatusCode.InternalServerError to "",
                         HttpStatusCode.InternalServerError to "",
-                        HttpStatusCode.InternalServerError to "",
                     )
-                shouldThrowExactly<IOException> {
-                    mockBrregClient
-                        .hentOrganisasjonNavnEllerKastExceptionHvisSlettet(ORGNR_1)
-                }
+                val exception =
+                    shouldThrowExactly<IOException> {
+                        mockBrregClient
+                            .hentOrganisasjonNavnEllerKastExceptionHvisSlettet(ORGNR_1)
+                    }
+
+                exception.cause
+                    .shouldBeInstanceOf<ServerResponseException>()
+                    .response.status shouldBe HttpStatusCode.InternalServerError
             }
             test("Klientfeil kaster IOexception videre") {
-                shouldThrowExactly<IOException> {
-                    mockBrregClient(HttpStatusCode.NotFound to "Uffda, noe gikk galt")
-                        .hentOrganisasjonNavnEllerKastExceptionHvisSlettet(ORGNR_SLETTET)
-                }
+                val exception =
+                    shouldThrowExactly<IOException> {
+                        mockBrregClient(HttpStatusCode.NotFound to "Uffda, noe gikk galt")
+                            .hentOrganisasjonNavnEllerKastExceptionHvisSlettet(ORGNR_SLETTET)
+                    }
+
+                exception.cause
+                    .shouldBeInstanceOf<ClientRequestException>()
+                    .response.status shouldBe HttpStatusCode.NotFound
             }
             test("CancellationException kaster bare videre") {
                 val cancellation = CancellationException("Avbrutt")
