@@ -9,11 +9,19 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.maps.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.plugins.ServerResponseException
 import io.ktor.http.HttpStatusCode
+import io.mockk.every
+import kotlinx.coroutines.CancellationException
+import no.nav.helsearbeidsgiver.utils.cache.LocalCache
+import no.nav.helsearbeidsgiver.utils.test.mock.mockStatic
 import no.nav.helsearbeidsgiver.utils.test.resource.readResource
 import no.nav.helsearbeidsgiver.utils.wrapper.Orgnr
+import java.io.IOException
+import kotlin.time.Duration
 
 private const val ORGNR_1 = "115232541"
 private const val ORGNR_2 = "609959703"
@@ -22,10 +30,80 @@ private const val ORGNR_SLETTET = "419741485"
 
 private val orgMedNavnJson = "orgMedNavn.json".readResource()
 private val orgSlettetJson = "orgSlettet.json".readResource()
+private val enkelOrgJson = "enkelOrg.json".readResource()
+private val slettetJson = "slettetOrg.json".readResource()
 
 class BrregClientTest :
     FunSpec({
 
+        context(BrregClient::hentOrganisasjonNavnEllerKastExceptionHvisSlettet.name) {
+            coroutineTestScope = true
+            test("henter OK") {
+                mockBrregClient(HttpStatusCode.OK to enkelOrgJson)
+                    .hentOrganisasjonNavnEllerKastExceptionHvisSlettet(ORGNR_1) shouldBe "Min Organisasjon"
+            }
+            test("Slettet firma gir OrgErSlettetException") {
+                shouldThrowExactly<OrgErSlettetException> {
+                    mockBrregClient(HttpStatusCode.OK to slettetJson)
+                        .hentOrganisasjonNavnEllerKastExceptionHvisSlettet(ORGNR_SLETTET)
+                }
+            }
+            test("Serverfeil kaster IOexception videre") {
+                val mockBrregClient =
+                    mockBrregClient(
+                        HttpStatusCode.InternalServerError to "",
+                        HttpStatusCode.InternalServerError to "",
+                        HttpStatusCode.InternalServerError to "",
+                        HttpStatusCode.InternalServerError to "",
+                        HttpStatusCode.InternalServerError to "",
+                        HttpStatusCode.InternalServerError to "",
+                        HttpStatusCode.InternalServerError to "",
+                    )
+                shouldThrowExactly<IOException> {
+                    mockBrregClient
+                        .hentOrganisasjonNavnEllerKastExceptionHvisSlettet(ORGNR_1)
+                }
+            }
+            test("Klientfeil kaster IOexception videre") {
+                shouldThrowExactly<IOException> {
+                    mockBrregClient(HttpStatusCode.NotFound to "Uffda, noe gikk galt")
+                        .hentOrganisasjonNavnEllerKastExceptionHvisSlettet(ORGNR_SLETTET)
+                }
+            }
+            test("CancellationException kaster bare videre") {
+                val cancellation = CancellationException("Avbrutt")
+
+                // må overstyre vanlig mock for å kunne treffe cancellation
+                val engine = MockEngine { throw cancellation }
+                val httpClient = HttpClient(engine) { configure() }
+
+                try {
+                    val client =
+                        mockStatic(::createHttpClient) {
+                            every { createHttpClient() } returns httpClient
+                            BrregClient(
+                                url = "https://example.test/underenheter",
+                                cacheConfig = LocalCache.Config(Duration.ZERO, 1),
+                            )
+                        }
+
+                    val exception =
+                        shouldThrowExactly<CancellationException> {
+                            client.hentOrganisasjonNavnEllerKastExceptionHvisSlettet(ORGNR_1)
+                        }
+
+                    exception shouldBe cancellation
+                } finally {
+                    httpClient.close()
+                }
+            }
+            test("200 OK med Ugyldig JSON kaster IOexception videre") {
+                shouldThrowExactly<IOException> {
+                    mockBrregClient(HttpStatusCode.OK to "Ikke json som jeg forventet")
+                        .hentOrganisasjonNavnEllerKastExceptionHvisSlettet(ORGNR_SLETTET)
+                }
+            }
+        }
         context(BrregClient::hentOrganisasjonNavn.name) {
             test("henter organisasjonsnavn") {
                 val navnByOrgnr =
