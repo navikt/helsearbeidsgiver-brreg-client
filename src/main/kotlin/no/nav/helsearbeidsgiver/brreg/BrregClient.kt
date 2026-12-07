@@ -2,24 +2,56 @@ package no.nav.helsearbeidsgiver.brreg
 
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ClientRequestException
+import io.ktor.client.plugins.ServerResponseException
 import io.ktor.client.request.get
 import io.ktor.http.HttpStatusCode
 import kotlinx.serialization.Serializable
 import no.nav.helsearbeidsgiver.utils.cache.LocalCache
 import no.nav.helsearbeidsgiver.utils.wrapper.Orgnr
+import org.slf4j.LoggerFactory
+import java.io.IOException
+import kotlin.collections.joinToString
+import kotlin.coroutines.cancellation.CancellationException
 
 class BrregClient(
     url: String,
     cacheConfig: LocalCache.Config,
 ) {
-    private val correctedUrl = url.trimEnd('/') + "?size=100&"
+    private val flereOrgnrUrl = url.trimEnd('/') + "?size=100&"
+    private val enkeltOrgnrUrl = url.trimEnd('/') + "/"
     private val httpClient = createHttpClient()
     private val cache = LocalCache<Organisasjon>(cacheConfig)
+    private val logger = LoggerFactory.getLogger(BrregClient::class.java)
 
     suspend fun hentOrganisasjonNavn(orgnr: Set<String>): Map<Orgnr, String> =
         hentOrganisasjoner(orgnr)
             .mapKeys { Orgnr(it.key) }
             .mapValues { it.value.navn }
+
+    /*
+    404 fra brreg gir exception i denne metoden, mens hentOrganisasjonsNavn() behandler 404 som tomt resultat
+    NB: Denne metoden bruker ikke cache! (Cache virker ikke spesielt bra i alle kontekster)
+     */
+    suspend fun hentOrganisasjonNavnEllerKastExceptionHvisSlettet(orgnr: String): String {
+        val organisasjon =
+            try {
+                httpClient
+                    .get(enkeltOrgnrUrl + orgnr)
+                    .body<Organisasjon>()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn("Feil ved henting av organisasjon $orgnr", e)
+                if (e is ServerResponseException) {
+                    logger.error("Http-kode: " + e.response.status)
+                }
+                throw IOException("Feil ved henting av organisasjon $orgnr", e)
+            }
+        if (!organisasjon.slettedato.isNullOrBlank()) {
+            throw OrgErSlettetException(orgnr)
+        }
+        return organisasjon.navn
+    }
 
     suspend fun erOrganisasjon(orgnr: String): Boolean =
         hentOrganisasjoner(setOf(orgnr))
@@ -35,7 +67,7 @@ class BrregClient(
                 try {
                     val orgnrKommaSeparert = orgnr.joinToString(separator = ",")
                     httpClient
-                        .get(correctedUrl + "organisasjonsnummer=$orgnrKommaSeparert")
+                        .get(flereOrgnrUrl + "organisasjonsnummer=$orgnrKommaSeparert")
                         .body<Respons>()
                         ._embedded
                         ?.underenheter
